@@ -30,6 +30,7 @@ import com.thoughtworks.xstream.converters.MarshallingContext;
 import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.core.ClassLoaderReference;
 import com.thoughtworks.xstream.core.JVM;
+import com.thoughtworks.xstream.core.SecurityUtils;
 import com.thoughtworks.xstream.core.util.CustomObjectInputStream;
 import com.thoughtworks.xstream.core.util.CustomObjectOutputStream;
 import com.thoughtworks.xstream.core.util.Fields;
@@ -324,6 +325,12 @@ public class SerializableConverter extends AbstractReflectionConverter {
                 Class type = HierarchicalStreams.readClassType(reader, mapper);
                 Object value = context.convertAnother(result, type);
                 reader.moveUp();
+                if (mayUseHashCodeOfElements(result)) {
+                    // the readObject() method of a hash based set or map (e.g. inherited from HashSet, HashMap or
+                    // Hashtable) adds the read object immediately. The stream does not tell whether the object is
+                    // used as element, key or value, therefore every read object is checked.
+                    SecurityUtils.checkForHashCodeDoSAttack(context, value);
+                }
                 return value;
             }
 

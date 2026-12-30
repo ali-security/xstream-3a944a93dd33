@@ -18,6 +18,7 @@ import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.core.ClassLoaderReference;
 import com.thoughtworks.xstream.core.JVM;
 import com.thoughtworks.xstream.core.ReferencingMarshallingContext;
+import com.thoughtworks.xstream.core.SecurityUtils;
 import com.thoughtworks.xstream.core.util.CustomObjectInputStream;
 import com.thoughtworks.xstream.core.util.CustomObjectOutputStream;
 import com.thoughtworks.xstream.core.util.HierarchicalStreams;
@@ -145,6 +146,12 @@ public class ExternalizableConverter implements Converter {
                     Class type = HierarchicalStreams.readClassType(reader, mapper);
                     Object streamItem = context.convertAnother(externalizable, type);
                     reader.moveUp();
+                    if (AbstractReflectionConverter.mayUseHashCodeOfElements(externalizable)) {
+                        // the readExternal() method of a hash based set or map adds the read object immediately. The
+                        // stream does not tell whether the object is used as element, key or value, therefore every
+                        // read object is checked.
+                        SecurityUtils.checkForHashCodeDoSAttack(context, streamItem);
+                    }
                     return streamItem;
                 }
 

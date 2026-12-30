@@ -13,6 +13,7 @@ package com.thoughtworks.xstream.converters.extended;
 import com.thoughtworks.xstream.converters.MarshallingContext;
 import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.converters.collections.AbstractCollectionConverter;
+import com.thoughtworks.xstream.core.SecurityUtils;
 import com.thoughtworks.xstream.io.HierarchicalStreamReader;
 import com.thoughtworks.xstream.io.HierarchicalStreamWriter;
 import com.thoughtworks.xstream.mapper.Mapper;
@@ -103,6 +104,7 @@ public class SubjectConverter extends AbstractCollectionConverter {
         reader.moveDown();
         while (reader.hasMoreChildren()) {
             final Object principal = readCompleteItem(reader, context, set);
+            SecurityUtils.checkForHashCodeDoSAttack(context, principal);
             set.add(principal);
         }
         reader.moveUp();

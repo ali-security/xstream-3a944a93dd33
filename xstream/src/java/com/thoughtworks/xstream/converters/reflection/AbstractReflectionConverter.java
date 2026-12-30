@@ -18,6 +18,7 @@ import com.thoughtworks.xstream.converters.SingleValueConverter;
 import com.thoughtworks.xstream.converters.UnmarshallingContext;
 import com.thoughtworks.xstream.core.Caching;
 import com.thoughtworks.xstream.core.ReferencingMarshallingContext;
+import com.thoughtworks.xstream.core.SecurityUtils;
 import com.thoughtworks.xstream.core.util.ArrayIterator;
 import com.thoughtworks.xstream.core.util.FastField;
 import com.thoughtworks.xstream.core.util.Fields;
@@ -43,6 +44,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 
 
 public abstract class AbstractReflectionConverter implements Converter, Caching {
@@ -468,7 +471,7 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
                 }
                 writeValueToImplicitCollection(
                     value, implicitCollectionsForCurrentObject, result, new FieldLocation(
-                        implicitFieldName, fieldDeclaringClass));
+                        implicitFieldName, fieldDeclaringClass), context);
             }
 
             reader.moveUp();
@@ -520,7 +523,8 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
         throw new UnknownFieldException(resultType.getName(), fieldName);
     }
 
-    private void writeValueToImplicitCollection(Object value, Map implicitCollections, Object result, final FieldLocation fieldLocation) {
+    private void writeValueToImplicitCollection(Object value, Map implicitCollections, Object result,
+            final FieldLocation fieldLocation, final UnmarshallingContext context) {
         Collection collection = (Collection)implicitCollections.get(fieldLocation);
         if (collection == null) {
             final Field field = reflectionProvider.getFieldOrNull(fieldLocation.definedIn, fieldLocation.fieldName);
@@ -549,7 +553,7 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
                     Mapper.ImplicitCollectionMapping implicitCollectionMapping = mapper
                         .getImplicitCollectionDefForFieldName(fieldLocation.definedIn, fieldLocation.fieldName);
                     collection = new MappingList(
-                        (Map)instance, implicitCollectionMapping.getKeyFieldName());
+                        (Map)instance, implicitCollectionMapping.getKeyFieldName(), context);
                 }
                 reflectionProvider.writeField(result, fieldLocation.fieldName, instance, field != null
                     ? field.getDeclaringClass()
@@ -557,7 +561,25 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
             }
             implicitCollections.put(fieldLocation, collection);
         }
+        if (mayUseHashCodeOfElements(collection)) {
+            SecurityUtils.checkForHashCodeDoSAttack(context, value);
+        }
         collection.add(value);
+    }
+
+    /**
+     * Check whether a collection or map may calculate the hash code of the objects added to it. Lists and sorted
+     * collections or maps do not use the hash code of their elements, any other collection (e.g. a set or a bag) or
+     * map is assumed to do so.
+     *
+     * @param container the collection or map
+     * @return <code>true</code> if the container may use the hash code of its elements
+     */
+    static boolean mayUseHashCodeOfElements(final Object container) {
+        if (container instanceof Map) {
+            return !(container instanceof SortedMap);
+        }
+        return container instanceof Collection && !(container instanceof List || container instanceof SortedSet);
     }
 
     private Class readDeclaringClass(HierarchicalStreamReader reader) {
@@ -691,10 +713,12 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
         private final Map map;
         private final String keyFieldName;
         private final Map fieldCache = new HashMap();
+        private final UnmarshallingContext context;
 
-        public MappingList(Map map, String keyFieldName) {
+        public MappingList(Map map, String keyFieldName, UnmarshallingContext context) {
             this.map = map;
             this.keyFieldName = keyFieldName;
+            this.context = context;
         }
 
         public boolean add(Object object) {
@@ -713,10 +737,12 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
                 }
                 if (field != null) {
                     Object key = Fields.read(field, object);
+                    checkKey(key);
                     return map.put(key, object) == null;
                 }
             } else if (object instanceof Map.Entry) {
                 final Map.Entry entry = (Map.Entry)object;
+                checkKey(entry.getKey());
                 return map.put(entry.getKey(), entry.getValue()) == null;
             }
 
@@ -725,6 +751,12 @@ public abstract class AbstractReflectionConverter implements Converter, Caching 
             exception.add("map-type", map.getClass().getName());
             exception.add("element-type", object.getClass().getName());
             throw exception;
+        }
+
+        private void checkKey(final Object key) {
+            if (mayUseHashCodeOfElements(map)) {
+                SecurityUtils.checkForHashCodeDoSAttack(context, key);
+            }
         }
 
         public Object get(int index) {
